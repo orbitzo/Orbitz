@@ -1,0 +1,1455 @@
+
+<!doctype html>
+<html lang="en" class="scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#FAF8F5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0E0E0D" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="Orbitz — Independent application marketplace to discover, browse, search, and download apps and games." />
+    <title>Orbitz — App Marketplace</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+              display: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+              mono: ['JetBrains Mono', 'monospace'],
+            },
+            colors: {
+              alabaster: '#FAF8F5',
+              obsidian: '#0E0E0D',
+              charcoal: '#171715',
+              sand: '#E8E4DC',
+              ash: '#2A2925',
+              terracotta: {
+                50: '#FFF4F0',
+                100: '#FFE5DB',
+                500: '#D94E28',
+                600: '#C03F1C',
+                400: '#F0653B',
+              },
+              sage: {
+                500: '#1B6B50',
+                400: '#34D399',
+              },
+            },
+          },
+        },
+      };
+    </script>
+
+    <style>
+      :root {
+        --safe-top: env(safe-area-inset-top, 0px);
+        --safe-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      html,
+      body {
+        overscroll-behavior-y: contain;
+        -webkit-tap-highlight-color: transparent;
+        font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+      }
+      h1, h2, h3, .font-display {
+        font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+        letter-spacing: -0.025em;
+      }
+      .no-scrollbar::-webkit-scrollbar {
+        display: none;
+      }
+      .no-scrollbar {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+      .pb-safe {
+        padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+      }
+      .pt-safe {
+        padding-top: max(0.5rem, env(safe-area-inset-top));
+      }
+      @keyframes fadeUp {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      .animate-fade-up {
+        animation: fadeUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+    </style>
+  </head>
+  <body class="bg-alabaster text-zinc-900 dark:bg-obsidian dark:text-[#F5F3EE] antialiased selection:bg-terracotta-500/20 selection:text-terracotta-500">
+    <div id="app"></div>
+    <div id="modal-root"></div>
+    <div id="toast-root" class="fixed top-4 right-4 z-50 space-y-2 pointer-events-none"></div>
+
+    <script type="module">
+      import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+      import {
+        browserLocalPersistence,
+        getAuth,
+        onAuthStateChanged,
+        sendPasswordResetEmail,
+        setPersistence,
+        signInWithEmailAndPassword,
+        signOut,
+      } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+      import {
+        addDoc,
+        collection,
+        deleteDoc,
+        doc,
+        getDoc,
+        getDocs,
+        getFirestore,
+        limit,
+        orderBy,
+        query,
+        serverTimestamp,
+        updateDoc,
+        where,
+      } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+      import {
+        deleteObject,
+        getDownloadURL,
+        getStorage,
+        ref,
+        uploadBytesResumable,
+      } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
+
+      // --- Firebase Initialization ---
+      const firebaseConfig = {
+        apiKey: 'AIzaSyD0d-drwTm1xla4zde7_SGdrCONMf9_R_4',
+        authDomain: 'orbitz-931d6.firebaseapp.com',
+        projectId: 'orbitz-931d6',
+        storageBucket: 'orbitz-931d6.firebasestorage.app',
+        messagingSenderId: '140236506785',
+        appId: '1:140236506785:web:a93bcbeea170b2be3ed2e0',
+        measurementId: 'G-X27RR420V8',
+      };
+
+      const fbApp = initializeApp(firebaseConfig);
+      const auth = getAuth(fbApp);
+      const db = getFirestore(fbApp);
+      const storage = getStorage(fbApp);
+
+      const ADMIN_EMAIL = 'galaxylion@gmail.com';
+      const ORBITZ_VERSION = '1.0.0';
+      const THEME_KEY = 'orbitz-theme-v2';
+
+      const FIRESTORE_RULES_SNIPPET = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin';
+    }
+    match /apps/{appId} {
+      allow read: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+    match /admins/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false;
+    }
+  }
+}`;
+
+      const APP_CATEGORIES = [
+        'Productivity',
+        'Education',
+        'Entertainment',
+        'Photography',
+        'AI Tools',
+        'Utilities',
+        'Social',
+        'Business',
+        'Personalization',
+        'Other',
+      ];
+
+      const GAME_CATEGORIES = [
+        'Action',
+        'Adventure',
+        'Arcade',
+        'Casual',
+        'Puzzle',
+        'Racing',
+        'Simulation',
+        'Strategy',
+        'Other',
+      ];
+
+      const state = {
+        route: 'home',
+        selectedAppId: null,
+        editingAppId: null,
+        apps: [],
+        adminApps: [],
+        loading: true,
+        error: null,
+        isPermissionError: false,
+        searchQuery: '',
+        appCategory: 'All',
+        appSort: 'newest',
+        gameCategory: 'All',
+        adminTab: 'overview',
+        theme: (() => {
+          try {
+            const saved = localStorage.getItem(THEME_KEY);
+            if (saved === 'light' || saved === 'dark') return saved;
+          } catch {}
+          return 'light';
+        })(),
+        user: null,
+        isAdmin: false,
+        openLegalDoc: null,
+      };
+
+      // --- Crisp Minimalist SVG Icons ---
+      const ICONS = {
+        logo: `<svg class="w-8 h-8 shrink-0" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="16" fill="#D94E28"/><circle cx="32" cy="32" r="16" stroke="#FAF8F5" stroke-width="4.5"/><circle cx="32" cy="32" r="6" fill="#FAF8F5"/><circle cx="44" cy="20" r="3.5" fill="#171715"/></svg>`,
+        home: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z"/></svg>`,
+        apps: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>`,
+        games: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12h4m-2-2v4m7-3h.01M17 13h.01M6.5 6h11A4.5 4.5 0 0 1 22 10.5v3a4.5 4.5 0 0 1-4.5 4.5h-11A4.5 4.5 0 0 1 2 13.5v-3A4.5 4.5 0 0 1 6.5 6Z"/></svg>`,
+        plus: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>`,
+        settings: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+        sun: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`,
+        moon: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z"/></svg>`,
+        search: `<svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="m21 21-4.3-4.3"/></svg>`,
+        download: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+        back: `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m0 0 6 6m-6-6 6-6"/></svg>`,
+        shield: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>`,
+      };
+
+      function escapeHtml(str = '') {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function applyTheme() {
+        const root = document.documentElement;
+        if (state.theme === 'dark') root.classList.add('dark');
+        else root.classList.remove('dark');
+        try {
+          localStorage.setItem(THEME_KEY, state.theme);
+        } catch {}
+      }
+
+      function showToast(message, type = 'info') {
+        const root = document.getElementById('toast-root');
+        const el = document.createElement('div');
+        const colors =
+          type === 'error'
+            ? 'bg-rose-600 text-white'
+            : type === 'success'
+            ? 'bg-sage-500 text-white'
+            : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900';
+        el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-xs font-semibold animate-fade-up ${colors}`;
+        el.textContent = message;
+        root.appendChild(el);
+        setTimeout(() => el.remove(), 3800);
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(
+            () => showToast('Copied Firestore rules to clipboard!', 'success'),
+            () => fallbackCopy(text)
+          );
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Copied Firestore rules to clipboard!', 'success');
+        } catch {
+          showToast('Please copy the rules manually.', 'error');
+        }
+        ta.remove();
+      }
+
+      function openConfirmModal({ title, message, confirmLabel = 'Confirm', destructive = false, onConfirm }) {
+        const modalRoot = document.getElementById('modal-root');
+        modalRoot.innerHTML = `
+          <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+            <div class="w-full max-w-md rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-6 shadow-2xl animate-fade-up">
+              <h3 class="text-base font-bold">${escapeHtml(title)}</h3>
+              <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">${escapeHtml(message)}</p>
+              <div class="mt-6 flex justify-end gap-2.5">
+                <button id="modal-cancel" class="px-4 py-2 rounded-xl text-sm font-semibold bg-stone-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200">Cancel</button>
+                <button id="modal-confirm" class="px-4 py-2 rounded-xl text-sm font-semibold text-white ${
+                  destructive ? 'bg-rose-600 hover:bg-rose-700' : 'bg-terracotta-500 hover:bg-terracotta-600'
+                }">${escapeHtml(confirmLabel)}</button>
+              </div>
+            </div>
+          </div>
+        `;
+        document.getElementById('modal-cancel').onclick = () => (modalRoot.innerHTML = '');
+        document.getElementById('modal-confirm').onclick = async () => {
+          modalRoot.innerHTML = '';
+          await onConfirm();
+        };
+      }
+
+      function formatFileSize(bytes) {
+        if (!bytes || bytes <= 0) return '0 KB';
+        const units = ['B', 'KB', 'MB', 'GB'];
+        let i = 0;
+        let size = bytes;
+        while (size >= 1024 && i < units.length - 1) {
+          size /= 1024;
+          i++;
+        }
+        return `${size.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+      }
+
+      function toMillis(val) {
+        if (!val) return 0;
+        if (typeof val.toMillis === 'function') return val.toMillis();
+        if (typeof val.toDate === 'function') return val.toDate().getTime();
+        return new Date(val).getTime() || 0;
+      }
+
+      function formatFirestoreDate(val) {
+        if (!val) return 'Recently';
+        try {
+          const d = typeof val.toDate === 'function' ? val.toDate() : new Date(val);
+          return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+        } catch {
+          return 'Recently';
+        }
+      }
+
+      function mapDoc(d) {
+        const data = d.data();
+        return {
+          id: d.id,
+          name: data.name ?? '',
+          description: data.description ?? '',
+          shortDescription: data.shortDescription ?? '',
+          developer: data.developer ?? '',
+          category: data.category ?? 'Other',
+          contentType: data.contentType === 'game' ? 'game' : 'app',
+          platform: data.platform ?? 'android',
+          iconUrl: data.iconUrl ?? '',
+          screenshots: Array.isArray(data.screenshots) ? data.screenshots : [],
+          version: data.version ?? '1.0.0',
+          fileSize: data.fileSize ?? '',
+          downloadUrl: data.downloadUrl ?? '',
+          storagePath: data.storagePath ?? '',
+          websiteUrl: data.websiteUrl ?? '',
+          keywords: Array.isArray(data.keywords) ? data.keywords : [],
+          featured: Boolean(data.featured),
+          trending: Boolean(data.trending),
+          status: data.status ?? 'draft',
+          createdAt: data.createdAt ?? null,
+          updatedAt: data.updatedAt ?? null,
+        };
+      }
+
+      // --- Data Fetching (No Composite Index Required!) ---
+      async function fetchPublishedApps() {
+        state.loading = true;
+        state.error = null;
+        state.isPermissionError = false;
+        render();
+        try {
+          const q = query(collection(db, 'apps'), where('status', '==', 'published'), limit(100));
+          const snap = await getDocs(q);
+          state.apps = snap.docs.map(mapDoc).sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        } catch (err) {
+          const msg = err?.message || 'Unable to load Orbitz listings.';
+          state.isPermissionError = err?.code === 'permission-denied' || msg.toLowerCase().includes('permission');
+          state.error = state.isPermissionError
+            ? 'Firestore security rules are still blocking public reads. Publish the Orbitz Firestore rules in Firebase Console to fix this.'
+            : msg;
+        } finally {
+          state.loading = false;
+          render();
+        }
+      }
+
+      async function fetchAdminApps() {
+        try {
+          const q = query(collection(db, 'apps'), orderBy('createdAt', 'desc'));
+          const snap = await getDocs(q);
+          state.adminApps = snap.docs.map(mapDoc);
+          render();
+        } catch (err) {
+          showToast(err.message || 'Failed to load admin listings', 'error');
+        }
+      }
+
+      async function verifyAdmin(uid) {
+        try {
+          const snap = await getDoc(doc(db, 'admins', uid));
+          return snap.exists() && snap.data()?.role === 'admin';
+        } catch {
+          return false;
+        }
+      }
+
+      function navigate(route, opts = {}) {
+        state.route = route;
+        if (opts.appId !== undefined) state.selectedAppId = opts.appId;
+        if (opts.editId !== undefined) state.editingAppId = opts.editId;
+        if (opts.adminTab !== undefined) state.adminTab = opts.adminTab;
+        if (route === 'admin' && state.isAdmin) fetchAdminApps();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        render();
+      }
+
+      // --- UI Components ---
+      function renderAppCard(app, horizontal = false) {
+        const isWeb = app.platform === 'web';
+        const fallbackIcon = `data:image/svg+xml;utf8,${encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#D94E28"/><circle cx="32" cy="32" r="16" stroke="#FAF8F5" stroke-width="4.5"/><circle cx="32" cy="32" r="6" fill="#FAF8F5"/></svg>'
+        )}`;
+        return `
+          <button
+            type="button"
+            data-open-app="${escapeHtml(app.id)}"
+            class="text-left group flex flex-col justify-between rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-4 hover:border-terracotta-500 dark:hover:border-terracotta-400 transition-all ${
+              horizontal ? 'w-64 sm:w-72 shrink-0 snap-start' : 'w-full'
+            }"
+          >
+            <div>
+              <div class="flex items-start gap-3.5">
+                <img
+                  src="${escapeHtml(app.iconUrl || fallbackIcon)}"
+                  alt="${escapeHtml(app.name)}"
+                  class="w-14 h-14 rounded-2xl object-cover bg-stone-100 dark:bg-zinc-800 border border-sand dark:border-ash shrink-0"
+                />
+                <div class="min-w-0 flex-1">
+                  <h3 class="text-[15px] font-bold text-zinc-900 dark:text-[#F5F3EE] truncate leading-snug">${escapeHtml(app.name)}</h3>
+                  <p class="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">${escapeHtml(app.developer)}</p>
+                  <div class="mt-2 flex items-center gap-2 flex-wrap">
+                    <span class="px-2 py-0.5 rounded-md text-[11px] font-medium bg-stone-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">${escapeHtml(app.category)}</span>
+                    ${app.fileSize ? `<span class="font-mono text-[11px] text-zinc-400">${escapeHtml(app.fileSize)}</span>` : ''}
+                  </div>
+                </div>
+              </div>
+              <p class="mt-3 text-[13px] text-zinc-600 dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                ${escapeHtml(app.shortDescription || app.description)}
+              </p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-stone-100 dark:border-ash flex items-center justify-between">
+              <span class="font-mono text-[11px] font-medium uppercase tracking-wider text-zinc-400">${escapeHtml(app.platform === 'android' ? 'APK' : app.platform)}</span>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400 group-hover:bg-terracotta-500 group-hover:text-white transition-colors">
+                ${ICONS.download}
+                <span>${isWeb ? 'Open' : 'Get'}</span>
+              </span>
+            </div>
+          </button>
+        `;
+      }
+
+      function renderSkeletons(count = 4, horizontal = false) {
+        return `
+          <div class="${horizontal ? 'flex gap-4 overflow-x-auto no-scrollbar pb-2' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'}">
+            ${Array.from({ length: count })
+              .map(
+                () => `
+                <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-4 animate-pulse ${horizontal ? 'w-64 shrink-0' : 'w-full'}">
+                  <div class="flex gap-3.5"><div class="w-14 h-14 rounded-2xl bg-stone-200 dark:bg-zinc-800"></div><div class="flex-1 space-y-2"><div class="h-4 w-3/4 bg-stone-200 dark:bg-zinc-800 rounded"></div><div class="h-3 w-1/2 bg-stone-200 dark:bg-zinc-800 rounded"></div></div></div>
+                  <div class="mt-4 h-3 w-full bg-stone-200 dark:bg-zinc-800 rounded"></div>
+                </div>`
+              )
+              .join('')}
+          </div>
+        `;
+      }
+
+      function renderCarousel(title, items, navRoute) {
+        if (!state.loading && items.length === 0) return '';
+        return `
+          <section class="space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-lg font-bold tracking-tight">${escapeHtml(title)}</h2>
+              ${navRoute ? `<button type="button" data-nav="${navRoute}" class="text-xs font-semibold text-terracotta-600 dark:text-terracotta-400 hover:underline">See all →</button>` : ''}
+            </div>
+            ${
+              state.loading
+                ? renderSkeletons(4, true)
+                : `<div class="flex gap-4 overflow-x-auto no-scrollbar snap-x pb-2">${items.map((a) => renderAppCard(a, true)).join('')}</div>`
+            }
+          </section>
+        `;
+      }
+
+      function renderSearchBox(placeholder = 'Search apps, games, developers...') {
+        return `
+          <div class="relative w-full">
+            <span class="absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none">${ICONS.search}</span>
+            <input
+              id="global-search"
+              type="text"
+              value="${escapeHtml(state.searchQuery)}"
+              placeholder="${escapeHtml(placeholder)}"
+              class="w-full pl-11 pr-10 py-3 rounded-2xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-terracotta-500/30 focus:border-terracotta-500"
+            />
+            ${
+              state.searchQuery
+                ? `<button id="clear-search" type="button" class="absolute right-3 top-1/2 -translate-y-1/2 px-2 py-1 text-xs font-semibold text-zinc-400 hover:text-zinc-900 dark:hover:text-white">✕</button>`
+                : ''
+            }
+          </div>
+        `;
+      }
+
+      function renderPermissionFixBanner() {
+        if (!state.error) return '';
+        if (!state.isPermissionError) {
+          return `
+            <div class="rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 p-4 text-sm text-rose-700 dark:text-rose-300 flex items-center justify-between gap-4">
+              <span>${escapeHtml(state.error)}</span>
+              <button id="retry-fetch" class="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold shrink-0">Retry</button>
+            </div>
+          `;
+        }
+        return `
+          <div class="rounded-2xl bg-white dark:bg-charcoal border border-terracotta-500/40 p-5 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-bold text-terracotta-600 dark:text-terracotta-400">Action Needed: Publish Firestore Security Rules</p>
+                <p class="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                  Your Firestore database is in Production Mode, which blocks reads until rules are published. Open <strong>Firebase Console → Firestore Database → Rules</strong>, paste these rules, and click <strong>Publish</strong>.
+                </p>
+              </div>
+              <div class="flex gap-2 shrink-0">
+                <button id="copy-rules-btn" class="px-3.5 py-2 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 text-white text-xs font-semibold">Copy Rules</button>
+                <button id="retry-fetch" class="px-3.5 py-2 rounded-xl bg-stone-100 dark:bg-zinc-800 text-xs font-semibold">Retry</button>
+              </div>
+            </div>
+            <pre class="p-3 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash font-mono text-[11px] overflow-x-auto text-zinc-700 dark:text-zinc-300">${escapeHtml(FIRESTORE_RULES_SNIPPET)}</pre>
+          </div>
+        `;
+      }
+
+      // --- Pages ---
+      function renderHome() {
+        const q = state.searchQuery.trim().toLowerCase();
+        const filtered = q
+          ? state.apps.filter(
+              (a) =>
+                a.name.toLowerCase().includes(q) ||
+                a.developer.toLowerCase().includes(q) ||
+                a.category.toLowerCase().includes(q) ||
+                a.keywords.some((k) => k.toLowerCase().includes(q))
+            )
+          : [];
+
+        const featured = state.apps.filter((a) => a.featured).slice(0, 10);
+        const trending = state.apps.filter((a) => a.trending).slice(0, 10);
+        const recentApps = state.apps.filter((a) => a.contentType === 'app').slice(0, 10);
+        const popularGames = state.apps.filter((a) => a.contentType === 'game').slice(0, 10);
+
+        return `
+          <div class="space-y-8 animate-fade-up">
+            <section class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-6 sm:p-8">
+              <div class="max-w-2xl">
+                <span class="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400">
+                  Independent App Store
+                </span>
+                <h1 class="mt-3 text-2xl sm:text-4xl font-extrabold tracking-tight leading-[1.15]">
+                  Curated apps & games, without the clutter.
+                </h1>
+                <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  Discover verified Android APKs, web apps, and desktop utilities on Orbitz.
+                </p>
+              </div>
+              <div class="mt-5 max-w-xl">${renderSearchBox()}</div>
+            </section>
+
+            ${renderPermissionFixBanner()}
+
+            ${
+              q
+                ? `<section class="space-y-4">
+                    <h2 class="text-lg font-bold">Search results (${filtered.length})</h2>
+                    ${
+                      filtered.length === 0
+                        ? `<div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-10 text-center text-sm text-zinc-500">No matching apps found.</div>`
+                        : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${filtered.map((a) => renderAppCard(a)).join('')}</div>`
+                    }
+                  </section>`
+                : `
+                  ${
+                    !state.loading && !state.error && state.apps.length === 0
+                      ? `<div class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-10 text-center">
+                          <p class="text-lg font-bold">Orbitz store is ready</p>
+                          <p class="mt-1.5 text-sm text-zinc-500 dark:text-zinc-400">No published apps in Firestore yet. Sign in to the Admin Dashboard to publish your first app.</p>
+                          <button data-nav="admin-login" class="mt-5 px-5 py-2.5 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 text-white text-sm font-semibold">Open Admin Login</button>
+                        </div>`
+                      : ''
+                  }
+                  ${renderCarousel('Featured Applications', featured, 'apps')}
+                  ${renderCarousel('Trending Now', trending, 'apps')}
+                  ${renderCarousel('Recently Added Apps', recentApps, 'apps')}
+                  ${renderCarousel('Popular Games', popularGames, 'games')}
+
+                  <section class="space-y-3.5">
+                    <h2 class="text-lg font-bold">Browse Categories</h2>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                      ${APP_CATEGORIES.map(
+                        (cat) => `
+                        <button type="button" data-pick-app-cat="${escapeHtml(cat)}" class="px-4 py-3.5 rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash hover:border-terracotta-500 text-sm font-semibold flex items-center justify-between transition-colors">
+                          <span class="truncate">${escapeHtml(cat)}</span>
+                          <span class="text-zinc-400">→</span>
+                        </button>`
+                      ).join('')}
+                    </div>
+                  </section>
+                `
+            }
+          </div>
+        `;
+      }
+
+      function renderAppsPage() {
+        const q = state.searchQuery.trim().toLowerCase();
+        let list = state.apps.filter((a) => a.contentType === 'app');
+        if (state.appCategory !== 'All') list = list.filter((a) => a.category === state.appCategory);
+        if (q) {
+          list = list.filter(
+            (a) =>
+              a.name.toLowerCase().includes(q) ||
+              a.developer.toLowerCase().includes(q) ||
+              a.category.toLowerCase().includes(q)
+          );
+        }
+        if (state.appSort === 'featured') list.sort((a, b) => Number(b.featured) - Number(a.featured));
+
+        return `
+          <div class="space-y-6 animate-fade-up">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div>
+                <h1 class="text-2xl font-extrabold">Apps</h1>
+                <p class="text-sm text-zinc-500 dark:text-zinc-400">Explore published applications across every category.</p>
+              </div>
+              <div class="flex gap-2">
+                <button data-app-sort="newest" class="px-3.5 py-2 rounded-xl text-xs font-semibold ${state.appSort === 'newest' ? 'bg-terracotta-500 text-white' : 'bg-white dark:bg-charcoal border border-sand dark:border-ash'}">Newest First</button>
+                <button data-app-sort="featured" class="px-3.5 py-2 rounded-xl text-xs font-semibold ${state.appSort === 'featured' ? 'bg-terracotta-500 text-white' : 'bg-white dark:bg-charcoal border border-sand dark:border-ash'}">Featured</button>
+              </div>
+            </div>
+
+            ${renderSearchBox('Search apps by name, developer, or category...')}
+
+            <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+              ${['All', ...APP_CATEGORIES]
+                .map(
+                  (cat) => `
+                  <button data-app-cat="${escapeHtml(cat)}" class="px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap ${
+                    state.appCategory === cat
+                      ? 'bg-zinc-900 text-white dark:bg-[#F5F3EE] dark:text-zinc-900'
+                      : 'bg-white dark:bg-charcoal border border-sand dark:border-ash text-zinc-600 dark:text-zinc-300'
+                  }">${escapeHtml(cat)}</button>`
+                )
+                .join('')}
+            </div>
+
+            ${
+              state.loading
+                ? renderSkeletons(6)
+                : list.length === 0
+                ? `<div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-10 text-center text-sm text-zinc-500">No apps found.</div>`
+                : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${list.map((a) => renderAppCard(a)).join('')}</div>`
+            }
+          </div>
+        `;
+      }
+
+      function renderGamesPage() {
+        const q = state.searchQuery.trim().toLowerCase();
+        const allGames = state.apps.filter((a) => a.contentType === 'game');
+        const featured = allGames.filter((g) => g.featured).slice(0, 8);
+        let list = [...allGames];
+        if (state.gameCategory !== 'All') list = list.filter((g) => g.category === state.gameCategory);
+        if (q) {
+          list = list.filter(
+            (g) =>
+              g.name.toLowerCase().includes(q) ||
+              g.developer.toLowerCase().includes(q) ||
+              g.category.toLowerCase().includes(q)
+          );
+        }
+
+        return `
+          <div class="space-y-6 animate-fade-up">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-sage-500 dark:text-sage-400">Orbitz Arcade</span>
+              <h1 class="mt-1 text-2xl font-extrabold">Games</h1>
+              <p class="text-sm text-zinc-500 dark:text-zinc-400">Discover indie and community games ready to play or download.</p>
+            </div>
+
+            ${renderSearchBox('Search games by title, studio, or genre...')}
+            ${!q && state.gameCategory === 'All' ? renderCarousel('Featured Games', featured) : ''}
+
+            <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+              ${['All', ...GAME_CATEGORIES]
+                .map(
+                  (cat) => `
+                  <button data-game-cat="${escapeHtml(cat)}" class="px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap ${
+                    state.gameCategory === cat
+                      ? 'bg-sage-500 text-white'
+                      : 'bg-white dark:bg-charcoal border border-sand dark:border-ash text-zinc-600 dark:text-zinc-300'
+                  }">${escapeHtml(cat)}</button>`
+                )
+                .join('')}
+            </div>
+
+            ${
+              state.loading
+                ? renderSkeletons(6)
+                : list.length === 0
+                ? `<div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-10 text-center text-sm text-zinc-500">No games found.</div>`
+                : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${list.map((g) => renderAppCard(g)).join('')}</div>`
+            }
+          </div>
+        `;
+      }
+
+      function renderUploadPage() {
+        return `
+          <div class="min-h-[70vh] flex items-center justify-center animate-fade-up">
+            <div class="max-w-lg w-full rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-8 sm:p-10 text-center">
+              <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sage-500/15 text-sage-500 dark:text-sage-400 text-xs font-bold uppercase tracking-widest">
+                COMING SOON
+              </div>
+              <div class="my-7 flex justify-center">
+                <svg class="w-36 h-36" viewBox="0 0 180 180" fill="none">
+                  <circle cx="90" cy="90" r="74" class="fill-stone-100 dark:fill-zinc-800/80"/>
+                  <circle cx="90" cy="90" r="58" stroke="#D94E28" stroke-width="2" stroke-dasharray="6 6"/>
+                  <rect x="54" y="62" width="72" height="56" rx="14" class="fill-white dark:fill-charcoal stroke-sand dark:stroke-ash" stroke-width="2"/>
+                  <path d="M90 100V76M90 76L79 87M90 76L101 87" stroke="#D94E28" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="136" cy="48" r="10" fill="#1B6B50"/>
+                  <path d="M136 43.5V52.5M131.5 48H140.5" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                Your creativity deserves a place here.
+              </h1>
+              <p class="mt-3 text-sm sm:text-base text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Orbitz is preparing a space where developers can share their own applications with the community.
+              </p>
+              <div class="mt-6 rounded-2xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash p-4 text-left text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Public developer submissions are not open yet. Currently, only Orbitz administrators can publish listings through the admin dashboard.
+              </div>
+              <button data-nav="home" class="mt-7 px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-[#F5F3EE] text-white dark:text-zinc-900 text-sm font-semibold">
+                ← Back to Home
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderSettingsPage() {
+        return `
+          <div class="max-w-2xl mx-auto space-y-6 animate-fade-up">
+            <div>
+              <h1 class="text-2xl font-extrabold">Settings</h1>
+              <p class="text-sm text-zinc-500 dark:text-zinc-400">Customize Orbitz, read policies, or access administration.</p>
+            </div>
+
+            <section class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5 flex items-center justify-between gap-4">
+              <div>
+                <p class="text-sm font-semibold">Theme Mode</p>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">Currently using ${state.theme === 'dark' ? 'Dark' : 'Light'} theme</p>
+              </div>
+              <button id="settings-theme-btn" class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-xs font-semibold">
+                Switch to ${state.theme === 'dark' ? 'Light' : 'Dark'}
+              </button>
+            </section>
+
+            <section class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash divide-y divide-stone-100 dark:divide-ash">
+              <div class="p-5">
+                <p class="text-sm font-semibold">About Orbitz</p>
+                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  Orbitz is an independent application marketplace for discovering and downloading apps and games. Version <span class="font-mono">${ORBITZ_VERSION}</span>.
+                </p>
+              </div>
+              <button data-legal="privacy" class="w-full p-5 flex items-center justify-between text-left text-sm font-semibold">
+                <span>Privacy Policy</span>
+                <span class="text-zinc-400">${state.openLegalDoc === 'privacy' ? '▼' : '▶'}</span>
+              </button>
+              ${
+                state.openLegalDoc === 'privacy'
+                  ? `<div class="px-5 py-3 text-xs text-zinc-600 dark:text-zinc-400 bg-alabaster dark:bg-obsidian leading-relaxed">
+                      Orbitz stores your theme preference locally in your browser. Public visitors can browse and download published applications without creating an account.
+                    </div>`
+                  : ''
+              }
+              <button data-legal="terms" class="w-full p-5 flex items-center justify-between text-left text-sm font-semibold">
+                <span>Terms and Conditions</span>
+                <span class="text-zinc-400">${state.openLegalDoc === 'terms' ? '▼' : '▶'}</span>
+              </button>
+              ${
+                state.openLegalDoc === 'terms'
+                  ? `<div class="px-5 py-3 text-xs text-zinc-600 dark:text-zinc-400 bg-alabaster dark:bg-obsidian leading-relaxed">
+                      Applications belong to their respective developers. Installing Android APKs requires user permission on your device.
+                    </div>`
+                  : ''
+              }
+              <a href="mailto:${ADMIN_EMAIL}" class="p-5 flex items-center justify-between">
+                <div>
+                  <p class="text-sm font-semibold">Contact Support</p>
+                  <p class="text-xs text-zinc-500">${ADMIN_EMAIL}</p>
+                </div>
+                <span class="text-zinc-400">→</span>
+              </a>
+            </section>
+
+            <section class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5">
+              ${
+                state.user && state.isAdmin
+                  ? `<div class="space-y-3">
+                      <p class="text-sm font-semibold">Signed in as ${escapeHtml(state.user.email)}</p>
+                      <div class="flex gap-2.5">
+                        <button data-nav="admin" class="px-4 py-2 rounded-xl bg-terracotta-500 text-white text-xs font-semibold">Open Admin Dashboard</button>
+                        <button id="admin-signout-btn" class="px-4 py-2 rounded-xl bg-stone-100 dark:bg-zinc-800 text-xs font-semibold">Sign Out</button>
+                      </div>
+                    </div>`
+                  : `<button data-nav="admin-login" class="w-full flex items-center justify-between text-left">
+                      <div>
+                        <p class="text-sm font-semibold">Administrator Login</p>
+                        <p class="text-xs text-zinc-500">Authorized store administrators only</p>
+                      </div>
+                      <span class="text-zinc-400">→</span>
+                    </button>`
+              }
+            </section>
+          </div>
+        `;
+      }
+
+      function renderDetailsPage() {
+        const app = state.apps.find((a) => a.id === state.selectedAppId);
+        if (!app) {
+          return `
+            <div class="max-w-xl mx-auto rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-8 text-center">
+              <p class="text-lg font-bold">Application not found</p>
+              <button data-nav="home" class="mt-4 px-5 py-2.5 rounded-xl bg-terracotta-500 text-white text-sm font-semibold">Back to Home</button>
+            </div>
+          `;
+        }
+        const isWeb = app.platform === 'web';
+        const isAndroid = app.platform === 'android';
+        const actionUrl = isWeb ? app.websiteUrl : app.downloadUrl || app.websiteUrl;
+
+        return `
+          <div class="max-w-4xl mx-auto space-y-6 animate-fade-up">
+            <button data-nav="home" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white dark:bg-charcoal border border-sand dark:border-ash text-sm font-semibold">
+              ${ICONS.back} <span>Back</span>
+            </button>
+
+            <section class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-6 sm:p-8 space-y-6">
+              <div class="flex flex-col sm:flex-row sm:items-center gap-5">
+                <img src="${escapeHtml(app.iconUrl || '')}" alt="${escapeHtml(app.name)}" class="w-20 h-20 rounded-3xl object-cover bg-stone-100 dark:bg-zinc-800 border border-sand dark:border-ash" />
+                <div>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400">${escapeHtml(app.contentType)}</span>
+                  <span class="ml-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 dark:bg-zinc-800">${escapeHtml(app.category)}</span>
+                  <h1 class="mt-2 text-2xl sm:text-3xl font-extrabold">${escapeHtml(app.name)}</h1>
+                  <p class="text-sm font-medium text-terracotta-600 dark:text-terracotta-400">${escapeHtml(app.developer)}</p>
+                </div>
+              </div>
+
+              <div class="flex flex-col sm:flex-row gap-3">
+                ${
+                  actionUrl
+                    ? `<a href="${escapeHtml(actionUrl)}" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-terracotta-500 hover:bg-terracotta-600 text-white font-bold text-sm">
+                        ${ICONS.download}
+                        <span>${isWeb ? 'Open Web Application' : isAndroid ? `Download APK ${app.fileSize ? `(${escapeHtml(app.fileSize)})` : ''}` : 'Download'}</span>
+                      </a>`
+                    : `<button disabled class="flex-1 py-3.5 rounded-2xl bg-stone-200 dark:bg-zinc-800 text-zinc-500 text-sm font-bold">Download Unavailable</button>`
+                }
+                ${
+                  app.websiteUrl && !isWeb
+                    ? `<a href="${escapeHtml(app.websiteUrl)}" target="_blank" rel="noopener noreferrer" class="px-5 py-3.5 rounded-2xl bg-stone-100 dark:bg-zinc-800 text-sm font-semibold text-center">Website ↗</a>`
+                    : ''
+                }
+              </div>
+
+              ${
+                isAndroid
+                  ? `<div class="rounded-2xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-4 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                      <strong>Android Installation Notice:</strong> Android may ask you to allow permission to install applications from your browser or file manager before installing this APK.
+                    </div>`
+                  : ''
+              }
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-stone-100 dark:border-ash text-sm">
+                <div><span class="text-xs text-zinc-400 block">Version</span><strong class="font-mono">${escapeHtml(app.version)}</strong></div>
+                <div><span class="text-xs text-zinc-400 block">Size</span><strong class="font-mono">${escapeHtml(app.fileSize || 'Varies')}</strong></div>
+                <div><span class="text-xs text-zinc-400 block">Platform</span><strong class="capitalize">${escapeHtml(app.platform)}</strong></div>
+                <div><span class="text-xs text-zinc-400 block">Updated</span><strong>${escapeHtml(formatFirestoreDate(app.updatedAt || app.createdAt))}</strong></div>
+              </div>
+            </section>
+
+            ${
+              app.screenshots.length > 0
+                ? `<section class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-6 space-y-3">
+                    <h2 class="text-lg font-bold">Screenshots</h2>
+                    <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                      ${app.screenshots.map((url) => `<img src="${escapeHtml(url)}" class="h-56 w-auto rounded-2xl border border-sand dark:border-ash shrink-0" />`).join('')}
+                    </div>
+                  </section>`
+                : ''
+            }
+
+            <section class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-6 space-y-3">
+              <h2 class="text-lg font-bold">About this ${escapeHtml(app.contentType)}</h2>
+              <p class="text-sm text-zinc-600 dark:text-zinc-400 whitespace-pre-line leading-relaxed">${escapeHtml(app.description || app.shortDescription)}</p>
+            </section>
+          </div>
+        `;
+      }
+
+      function renderAdminLogin() {
+        return `
+          <div class="min-h-screen flex items-center justify-center bg-alabaster dark:bg-obsidian p-4">
+            <div class="w-full max-w-md space-y-5">
+              <button data-nav="settings" class="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+                ${ICONS.back} <span>Back to Store</span>
+              </button>
+              <div class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-7 shadow-xl">
+                <h1 class="text-2xl font-extrabold">Admin Sign In</h1>
+                <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Authorized Orbitz store administrators only.</p>
+                <form id="admin-login-form" class="mt-6 space-y-4">
+                  <div>
+                    <label class="block text-xs font-semibold mb-1.5">Administrator Email</label>
+                    <input id="login-email" type="email" required placeholder="Enter administrator email" class="w-full px-4 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  </div>
+                  <div>
+                    <div class="flex justify-between mb-1.5">
+                      <label class="text-xs font-semibold">Password</label>
+                      <button id="forgot-pw-btn" type="button" class="text-xs font-semibold text-terracotta-500 hover:underline">Forgot password?</button>
+                    </div>
+                    <input id="login-password" type="password" required placeholder="Enter Firebase Auth password" class="w-full px-4 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  </div>
+                  <button type="submit" class="w-full py-3 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 text-white text-sm font-bold">Sign In to Dashboard</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderAdminDashboard() {
+        if (!state.user || !state.isAdmin) return renderAdminLogin();
+
+        const totalApps = state.adminApps.filter((a) => a.contentType === 'app').length;
+        const totalGames = state.adminApps.filter((a) => a.contentType === 'game').length;
+        const published = state.adminApps.filter((a) => a.status === 'published').length;
+        const drafts = state.adminApps.filter((a) => a.status === 'draft').length;
+
+        const editingApp = state.editingAppId ? state.adminApps.find((a) => a.id === state.editingAppId) : null;
+        const formType = editingApp?.contentType || 'app';
+        const categories = formType === 'game' ? GAME_CATEGORIES : APP_CATEGORIES;
+
+        return `
+          <div class="min-h-screen bg-alabaster dark:bg-obsidian p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+            <header class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-sand dark:border-ash">
+              <div class="flex items-center gap-3">
+                ${ICONS.logo}
+                <div>
+                  <h1 class="text-lg font-extrabold">Orbitz Admin</h1>
+                  <p class="text-xs text-zinc-500">${escapeHtml(state.user.email)}</p>
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button data-admin-tab="overview" class="px-3.5 py-2 rounded-xl text-xs font-semibold ${state.adminTab === 'overview' ? 'bg-terracotta-500 text-white' : 'bg-white dark:bg-charcoal border border-sand dark:border-ash'}">Overview</button>
+                <button data-admin-tab="manage" class="px-3.5 py-2 rounded-xl text-xs font-semibold ${state.adminTab === 'manage' ? 'bg-terracotta-500 text-white' : 'bg-white dark:bg-charcoal border border-sand dark:border-ash'}">Manage (${state.adminApps.length})</button>
+                <button data-admin-tab="form" class="px-3.5 py-2 rounded-xl text-xs font-semibold ${state.adminTab === 'form' ? 'bg-terracotta-500 text-white' : 'bg-sage-500 text-white'}">+ Add App</button>
+                <button data-nav="home" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-charcoal border border-sand dark:border-ash">Store</button>
+                <button id="admin-signout-btn" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-500 bg-rose-500/10">Sign Out</button>
+              </div>
+            </header>
+
+            ${
+              state.adminTab === 'overview'
+                ? `
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5"><span class="text-xs text-zinc-400">Applications</span><p class="mt-2 text-3xl font-extrabold font-mono">${totalApps}</p></div>
+                  <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5"><span class="text-xs text-zinc-400">Games</span><p class="mt-2 text-3xl font-extrabold font-mono">${totalGames}</p></div>
+                  <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5"><span class="text-xs text-zinc-400">Published</span><p class="mt-2 text-3xl font-extrabold font-mono">${published}</p></div>
+                  <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5"><span class="text-xs text-zinc-400">Drafts</span><p class="mt-2 text-3xl font-extrabold font-mono">${drafts}</p></div>
+                </div>`
+                : ''
+            }
+
+            ${
+              state.adminTab === 'manage'
+                ? `
+                <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash divide-y divide-stone-100 dark:divide-ash">
+                  ${
+                    state.adminApps.length === 0
+                      ? `<div class="p-8 text-center text-sm text-zinc-500">No applications yet. Click "+ Add App" to create one.</div>`
+                      : state.adminApps
+                          .map(
+                            (item) => `
+                          <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                              <p class="text-sm font-bold">${escapeHtml(item.name)} <span class="ml-2 text-[10px] uppercase px-2 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">${escapeHtml(item.status)}</span></p>
+                              <p class="text-xs text-zinc-500">${escapeHtml(item.developer)} · ${escapeHtml(item.category)} · v${escapeHtml(item.version)}</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                              <button data-toggle-pub="${escapeHtml(item.id)}" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${item.status === 'published' ? 'bg-stone-100 dark:bg-zinc-800' : 'bg-sage-500 text-white'}">${item.status === 'published' ? 'Unpublish' : 'Publish'}</button>
+                              <button data-edit-app="${escapeHtml(item.id)}" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-terracotta-500/15 text-terracotta-500">Edit</button>
+                              <button data-delete-app="${escapeHtml(item.id)}" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 text-rose-500">Delete</button>
+                            </div>
+                          </div>`
+                          )
+                          .join('')
+                  }
+                </div>`
+                : ''
+            }
+
+            ${
+              state.adminTab === 'form'
+                ? `
+                <form id="app-editor-form" class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-6 space-y-4">
+                  <h2 class="text-lg font-bold">${editingApp ? 'Edit Application' : 'Add Application'}</h2>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <input id="f-name" required placeholder="Application Name *" value="${escapeHtml(editingApp?.name || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                    <input id="f-dev" required placeholder="Developer / Studio *" value="${escapeHtml(editingApp?.developer || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <select id="f-type" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm">
+                      <option value="app" ${formType === 'app' ? 'selected' : ''}>App</option>
+                      <option value="game" ${formType === 'game' ? 'selected' : ''}>Game</option>
+                    </select>
+                    <select id="f-cat" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm">
+                      ${categories.map((c) => `<option value="${escapeHtml(c)}" ${editingApp?.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                    </select>
+                    <select id="f-platform" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm">
+                      <option value="android" ${editingApp?.platform === 'android' ? 'selected' : ''}>Android APK</option>
+                      <option value="web" ${editingApp?.platform === 'web' ? 'selected' : ''}>Web App</option>
+                      <option value="windows" ${editingApp?.platform === 'windows' ? 'selected' : ''}>Windows</option>
+                    </select>
+                  </div>
+                  <input id="f-short" placeholder="Short description" value="${escapeHtml(editingApp?.shortDescription || '')}" class="w-full px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  <textarea id="f-desc" rows="4" placeholder="Full description" class="w-full px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm">${escapeHtml(editingApp?.description || '')}</textarea>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <input id="f-ver" placeholder="Version (e.g. 1.0.0)" value="${escapeHtml(editingApp?.version || '1.0.0')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                    <input id="f-size" placeholder="File Size (auto on APK)" value="${escapeHtml(editingApp?.fileSize || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                    <input id="f-keywords" placeholder="Keywords (comma-separated)" value="${escapeHtml((editingApp?.keywords || []).join(', '))}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <input id="f-icon" placeholder="Icon URL (or upload below)" value="${escapeHtml(editingApp?.iconUrl || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                    <input id="f-download" placeholder="Download / APK URL" value="${escapeHtml(editingApp?.downloadUrl || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  </div>
+                  <input id="f-website" placeholder="Website URL (optional)" value="${escapeHtml(editingApp?.websiteUrl || '')}" class="w-full px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  <input id="f-storage-path" type="hidden" value="${escapeHtml(editingApp?.storagePath || '')}" />
+
+                  <div class="flex flex-wrap gap-3 pt-2">
+                    <label class="px-4 py-2 rounded-xl bg-stone-100 dark:bg-zinc-800 text-xs font-semibold cursor-pointer">
+                      Upload Icon <input id="upload-icon-file" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+                    </label>
+                    <label class="px-4 py-2 rounded-xl bg-terracotta-500/15 text-terracotta-500 text-xs font-semibold cursor-pointer">
+                      Upload APK <input id="upload-apk-file" type="file" accept=".apk" class="hidden" />
+                    </label>
+                    <span id="upload-status-text" class="text-xs font-semibold text-terracotta-500 self-center"></span>
+                  </div>
+
+                  <div class="flex gap-6 pt-2 text-sm">
+                    <label class="flex items-center gap-2"><input id="f-featured" type="checkbox" ${editingApp?.featured ? 'checked' : ''} /> Featured</label>
+                    <label class="flex items-center gap-2"><input id="f-trending" type="checkbox" ${editingApp?.trending ? 'checked' : ''} /> Trending</label>
+                  </div>
+
+                  <div class="flex justify-end gap-3 pt-4">
+                    <button type="button" id="save-draft-btn" class="px-5 py-2.5 rounded-xl bg-amber-500 text-white text-sm font-semibold">Save as Draft</button>
+                    <button type="button" id="save-publish-btn" class="px-6 py-2.5 rounded-xl bg-sage-500 text-white text-sm font-bold">Publish</button>
+                  </div>
+                </form>`
+                : ''
+            }
+          </div>
+        `;
+      }
+
+      function render() {
+        applyTheme();
+        const root = document.getElementById('app');
+
+        if (state.route === 'admin-login') {
+          root.innerHTML = renderAdminLogin();
+          bindEvents();
+          return;
+        }
+        if (state.route === 'admin') {
+          root.innerHTML = renderAdminDashboard();
+          bindEvents();
+          return;
+        }
+
+        let pageHtml = '';
+        if (state.route === 'home') pageHtml = renderHome();
+        else if (state.route === 'apps') pageHtml = renderAppsPage();
+        else if (state.route === 'games') pageHtml = renderGamesPage();
+        else if (state.route === 'upload') pageHtml = renderUploadPage();
+        else if (state.route === 'settings') pageHtml = renderSettingsPage();
+        else if (state.route === 'details') pageHtml = renderDetailsPage();
+
+        const navActive = (r) =>
+          state.route === r ? 'text-terracotta-600 dark:text-terracotta-400' : 'text-zinc-500 dark:text-zinc-400';
+
+        root.innerHTML = `
+          <div class="min-h-screen flex bg-alabaster dark:bg-obsidian">
+            <aside class="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 border-r border-sand dark:border-ash bg-white dark:bg-charcoal z-40">
+              <div class="h-16 px-5 flex items-center gap-2.5 border-b border-sand dark:border-ash">
+                ${ICONS.logo}
+                <span class="font-display text-xl font-extrabold tracking-tight">Orbitz</span>
+              </div>
+              <nav class="flex-1 p-4 space-y-1">
+                <button data-nav="home" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${state.route === 'home' ? 'bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400' : 'text-zinc-600 dark:text-zinc-400 hover:bg-stone-100 dark:hover:bg-zinc-800'}">${ICONS.home}<span>Home</span></button>
+                <button data-nav="apps" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${state.route === 'apps' ? 'bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400' : 'text-zinc-600 dark:text-zinc-400 hover:bg-stone-100 dark:hover:bg-zinc-800'}">${ICONS.apps}<span>Apps</span></button>
+                <button data-nav="games" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${state.route === 'games' ? 'bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400' : 'text-zinc-600 dark:text-zinc-400 hover:bg-stone-100 dark:hover:bg-zinc-800'}">${ICONS.games}<span>Games</span></button>
+                <button data-nav="upload" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${state.route === 'upload' ? 'bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400' : 'text-zinc-600 dark:text-zinc-400 hover:bg-stone-100 dark:hover:bg-zinc-800'}">${ICONS.plus}<span>Upload</span><span class="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-sage-500/15 text-sage-500 dark:text-sage-400">Soon</span></button>
+                <button data-nav="settings" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${state.route === 'settings' ? 'bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400' : 'text-zinc-600 dark:text-zinc-400 hover:bg-stone-100 dark:hover:bg-zinc-800'}">${ICONS.settings}<span>Settings</span></button>
+                ${
+                  state.isAdmin
+                    ? `<button data-nav="admin" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-sage-500 dark:text-sage-400 hover:bg-stone-100 dark:hover:bg-zinc-800 mt-4">${ICONS.shield}<span>Admin Dashboard</span></button>`
+                    : ''
+                }
+              </nav>
+            </aside>
+
+            <div class="flex-1 md:pl-64 flex flex-col min-w-0">
+              <header class="sticky top-0 z-30 bg-alabaster/90 dark:bg-obsidian/90 backdrop-blur-md border-b border-sand dark:border-ash pt-safe">
+                <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+                  <button data-nav="home" class="md:hidden flex items-center gap-2">${ICONS.logo}<span class="font-display text-lg font-extrabold">Orbitz</span></button>
+                  <span class="hidden md:block font-display text-base font-bold capitalize">${escapeHtml(state.route)}</span>
+                  <button id="header-theme-btn" aria-label="Toggle theme" class="p-2.5 rounded-xl bg-white dark:bg-charcoal border border-sand dark:border-ash">
+                    ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}
+                  </button>
+                </div>
+              </header>
+
+              <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-28 md:pb-10">
+                ${pageHtml}
+              </main>
+            </div>
+
+            <nav aria-label="Mobile Navigation" class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-charcoal/95 backdrop-blur-md border-t border-sand dark:border-ash pb-safe">
+              <div class="flex items-end justify-around h-16 px-2 max-w-lg mx-auto">
+                <button data-nav="home" class="flex flex-col items-center flex-1 py-1.5 text-[11px] font-medium ${navActive('home')}">${ICONS.home}<span class="mt-0.5">Home</span></button>
+                <button data-nav="apps" class="flex flex-col items-center flex-1 py-1.5 text-[11px] font-medium ${navActive('apps')}">${ICONS.apps}<span class="mt-0.5">Apps</span></button>
+                <button data-nav="upload" class="flex flex-col items-center flex-1 -mt-4">
+                  <span class="w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg ${state.route === 'upload' ? 'bg-sage-500' : 'bg-terracotta-500'} text-white ring-4 ring-alabaster dark:ring-obsidian">${ICONS.plus}</span>
+                  <span class="text-[11px] font-semibold mt-1">Upload</span>
+                </button>
+                <button data-nav="games" class="flex flex-col items-center flex-1 py-1.5 text-[11px] font-medium ${navActive('games')}">${ICONS.games}<span class="mt-0.5">Games</span></button>
+                <button data-nav="settings" class="flex flex-col items-center flex-1 py-1.5 text-[11px] font-medium ${navActive('settings')}">${ICONS.settings}<span class="mt-0.5">Settings</span></button>
+              </div>
+            </nav>
+          </div>
+        `;
+        bindEvents();
+      }
+
+      let searchTimer = null;
+
+      function bindEvents() {
+        document.querySelectorAll('[data-nav]').forEach((btn) => {
+          btn.onclick = () => navigate(btn.getAttribute('data-nav'));
+        });
+        document.querySelectorAll('[data-open-app]').forEach((btn) => {
+          btn.onclick = () => navigate('details', { appId: btn.getAttribute('data-open-app') });
+        });
+        document.querySelectorAll('[data-pick-app-cat]').forEach((btn) => {
+          btn.onclick = () => {
+            state.appCategory = btn.getAttribute('data-pick-app-cat');
+            navigate('apps');
+          };
+        });
+        document.querySelectorAll('[data-app-cat]').forEach((btn) => {
+          btn.onclick = () => {
+            state.appCategory = btn.getAttribute('data-app-cat');
+            render();
+          };
+        });
+        document.querySelectorAll('[data-app-sort]').forEach((btn) => {
+          btn.onclick = () => {
+            state.appSort = btn.getAttribute('data-app-sort');
+            render();
+          };
+        });
+        document.querySelectorAll('[data-game-cat]').forEach((btn) => {
+          btn.onclick = () => {
+            state.gameCategory = btn.getAttribute('data-game-cat');
+            render();
+          };
+        });
+        document.querySelectorAll('[data-legal]').forEach((btn) => {
+          btn.onclick = () => {
+            const docName = btn.getAttribute('data-legal');
+            state.openLegalDoc = state.openLegalDoc === docName ? null : docName;
+            render();
+          };
+        });
+
+        const toggleThemeFn = () => {
+          state.theme = state.theme === 'dark' ? 'light' : 'dark';
+          render();
+        };
+        const ht = document.getElementById('header-theme-btn');
+        if (ht) ht.onclick = toggleThemeFn;
+        const st = document.getElementById('settings-theme-btn');
+        if (st) st.onclick = toggleThemeFn;
+
+        const copyBtn = document.getElementById('copy-rules-btn');
+        if (copyBtn) copyBtn.onclick = () => copyText(FIRESTORE_RULES_SNIPPET);
+
+        const searchEl = document.getElementById('global-search');
+        if (searchEl) {
+          searchEl.oninput = (e) => {
+            const val = e.target.value;
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => {
+              state.searchQuery = val;
+              render();
+              const input = document.getElementById('global-search');
+              if (input) {
+                input.focus();
+                input.setSelectionRange(val.length, val.length);
+              }
+            }, 220);
+          };
+        }
+
+        const clearBtn = document.getElementById('clear-search');
+        if (clearBtn) {
+          clearBtn.onclick = () => {
+            state.searchQuery = '';
+            render();
+          };
+        }
+
+        const retryBtn = document.getElementById('retry-fetch');
+        if (retryBtn) retryBtn.onclick = fetchPublishedApps;
+
+        const loginForm = document.getElementById('admin-login-form');
+        if (loginForm) {
+          loginForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value.trim();
+            const password = document.getElementById('login-password').value;
+            try {
+              await setPersistence(auth, browserLocalPersistence);
+              const cred = await signInWithEmailAndPassword(auth, email, password);
+              const ok = await verifyAdmin(cred.user.uid);
+              if (!ok) {
+                await signOut(auth);
+                showToast('Account UID is not in Firestore admins collection.', 'error');
+                return;
+              }
+              state.user = cred.user;
+              state.isAdmin = true;
+              showToast('Signed in as administrator', 'success');
+              navigate('admin');
+            } catch (err) {
+              showToast(err.message || 'Sign-in failed', 'error');
+            }
+          };
+        }
+
+        const forgotBtn = document.getElementById('forgot-pw-btn');
+        if (forgotBtn) {
+          forgotBtn.onclick = async () => {
+            const email = document.getElementById('login-email').value.trim();
+            if (!email) return showToast('Enter your email first', 'error');
+            try {
+              await sendPasswordResetEmail(auth, email);
+              showToast(`Password reset sent to ${email}`, 'success');
+            } catch (err) {
+              showToast(err.message || 'Reset failed', 'error');
+            }
+          };
+        }
+
+        const signOutBtn = document.getElementById('admin-signout-btn');
+        if (signOutBtn) {
+          signOutBtn.onclick = async () => {
+            await signOut(auth);
+            state.user = null;
+            state.isAdmin = false;
+            showToast('Signed out', 'info');
+            navigate('settings');
+          };
+        }
+
+        document.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+          btn.onclick = () => {
+            state.editingAppId = null;
+            navigate('admin', { adminTab: btn.getAttribute('data-admin-tab') });
+          };
+        });
+        document.querySelectorAll('[data-edit-app]').forEach((btn) => {
+          btn.onclick = () => navigate('admin', { adminTab: 'form', editId: btn.getAttribute('data-edit-app') });
+        });
+        document.querySelectorAll('[data-toggle-pub]').forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.getAttribute('data-toggle-pub');
+            const item = state.adminApps.find((a) => a.id === id);
+            if (!item) return;
+            const nextStatus = item.status === 'published' ? 'unpublished' : 'published';
+            await updateDoc(doc(db, 'apps', id), { status: nextStatus, updatedAt: serverTimestamp() });
+            showToast(`Updated status to ${nextStatus}`, 'success');
+            await fetchAdminApps();
+            await fetchPublishedApps();
+          };
+        });
+        document.querySelectorAll('[data-delete-app]').forEach((btn) => {
+          btn.onclick = () => {
+            const id = btn.getAttribute('data-delete-app');
+            const item = state.adminApps.find((a) => a.id === id);
+            if (!item) return;
+            openConfirmModal({
+              title: 'Delete Application',
+              message: `Permanently delete "${item.name}"? This cannot be undone.`,
+              confirmLabel: 'Delete',
+              destructive: true,
+              onConfirm: async () => {
+                if (item.storagePath) {
+                  try {
+                    await deleteObject(ref(storage, item.storagePath));
+                  } catch {}
+                }
+                await deleteDoc(doc(db, 'apps', id));
+                showToast('Application deleted', 'success');
+                await fetchAdminApps();
+                await fetchPublishedApps();
+              },
+            });
+          };
+        });
+
+        const iconUpload = document.getElementById('upload-icon-file');
+        if (iconUpload) {
+          iconUpload.onchange = (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const statusEl = document.getElementById('upload-status-text');
+            const task = uploadBytesResumable(ref(storage, `apps/icons/${Date.now()}_${file.name}`), file);
+            task.on(
+              'state_changed',
+              (s) => (statusEl.textContent = `Icon ${Math.round((s.bytesTransferred / s.totalBytes) * 100)}%`),
+              (err) => showToast(err.message, 'error'),
+              async () => {
+                document.getElementById('f-icon').value = await getDownloadURL(task.snapshot.ref);
+                statusEl.textContent = 'Icon uploaded!';
+              }
+            );
+          };
+        }
+
+        const apkUpload = document.getElementById('upload-apk-file');
+        if (apkUpload) {
+          apkUpload.onchange = (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            if (!file.name.toLowerCase().endsWith('.apk')) return showToast('Only .apk files allowed', 'error');
+            const statusEl = document.getElementById('upload-status-text');
+            const path = `apps/apks/${Date.now()}_${file.name}`;
+            const task = uploadBytesResumable(ref(storage, path), file);
+            task.on(
+              'state_changed',
+              (s) => (statusEl.textContent = `APK ${Math.round((s.bytesTransferred / s.totalBytes) * 100)}%`),
+              (err) => showToast(err.message, 'error'),
+              async () => {
+                document.getElementById('f-download').value = await getDownloadURL(task.snapshot.ref);
+                document.getElementById('f-storage-path').value = path;
+                document.getElementById('f-size').value = formatFileSize(file.size);
+                statusEl.textContent = 'APK uploaded!';
+              }
+            );
+          };
+        }
+
+        const saveAppForm = async (status) => {
+          const name = document.getElementById('f-name').value.trim();
+          const developer = document.getElementById('f-dev').value.trim();
+          if (!name || !developer) return showToast('Name and Developer are required', 'error');
+
+          const payload = {
+            name,
+            developer,
+            contentType: document.getElementById('f-type').value,
+            category: document.getElementById('f-cat').value,
+            platform: document.getElementById('f-platform').value,
+            shortDescription: document.getElementById('f-short').value.trim(),
+            description: document.getElementById('f-desc').value.trim(),
+            version: document.getElementById('f-ver').value.trim() || '1.0.0',
+            fileSize: document.getElementById('f-size').value.trim(),
+            keywords: document
+              .getElementById('f-keywords')
+              .value.split(',')
+              .map((k) => k.trim())
+              .filter(Boolean),
+            iconUrl: document.getElementById('f-icon').value.trim(),
+            downloadUrl: document.getElementById('f-download').value.trim(),
+            websiteUrl: document.getElementById('f-website').value.trim(),
+            storagePath: document.getElementById('f-storage-path').value.trim(),
+            screenshots: [],
+            featured: document.getElementById('f-featured').checked,
+            trending: document.getElementById('f-trending').checked,
+            status,
+            updatedAt: serverTimestamp(),
+          };
+
+          try {
+            if (state.editingAppId) {
+              await updateDoc(doc(db, 'apps', state.editingAppId), payload);
+              showToast('Application updated!', 'success');
+            } else {
+              await addDoc(collection(db, 'apps'), { ...payload, createdAt: serverTimestamp() });
+              showToast(`Application ${status === 'published' ? 'published' : 'saved as draft'}!`, 'success');
+            }
+            state.editingAppId = null;
+            state.adminTab = 'manage';
+            await fetchAdminApps();
+            await fetchPublishedApps();
+          } catch (err) {
+            showToast(err.message || 'Save failed', 'error');
+          }
+        };
+
+        const draftBtn = document.getElementById('save-draft-btn');
+        if (draftBtn) draftBtn.onclick = () => saveAppForm('draft');
+        const pubBtn = document.getElementById('save-publish-btn');
+        if (pubBtn) pubBtn.onclick = () => saveAppForm('published');
+      }
+
+      onAuthStateChanged(auth, async (user) => {
+        state.user = user;
+        state.isAdmin = user ? await verifyAdmin(user.uid) : false;
+        render();
+      });
+
+      fetchPublishedApps();
+    </script>
+  </body>
+</html>
