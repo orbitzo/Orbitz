@@ -1058,10 +1058,13 @@ service cloud.firestore {
                     <input id="f-keywords" placeholder="Keywords (comma-separated)" value="${escapeHtml((editingApp?.keywords || []).join(', '))}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
                   </div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <input id="f-icon" placeholder="Icon URL (or upload below)" value="${escapeHtml(editingApp?.iconUrl || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
-                    <input id="f-download" placeholder="Download / APK URL" value="${escapeHtml(editingApp?.downloadUrl || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                    <input id="f-icon" placeholder="Icon Image URL (https://...)" value="${escapeHtml(editingApp?.iconUrl || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                    <input id="f-download" placeholder="APK / Download URL (e.g. GitHub Releases)" value="${escapeHtml(editingApp?.downloadUrl || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
                   </div>
-                  <input id="f-website" placeholder="Website URL (optional)" value="${escapeHtml(editingApp?.websiteUrl || '')}" class="w-full px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <input id="f-website" placeholder="Website URL (optional)" value="${escapeHtml(editingApp?.websiteUrl || '')}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                    <input id="f-screenshots" placeholder="Screenshot URLs (comma-separated, optional)" value="${escapeHtml((editingApp?.screenshots || []).join(', '))}" class="px-3.5 py-2.5 rounded-xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash text-sm" />
+                  </div>
                   <input id="f-storage-path" type="hidden" value="${escapeHtml(editingApp?.storagePath || '')}" />
 
                   <div class="flex flex-wrap gap-3 pt-2">
@@ -1413,7 +1416,11 @@ service cloud.firestore {
             downloadUrl: document.getElementById('f-download').value.trim(),
             websiteUrl: document.getElementById('f-website').value.trim(),
             storagePath: document.getElementById('f-storage-path').value.trim(),
-            screenshots: [],
+            screenshots: document
+              .getElementById('f-screenshots')
+              .value.split(',')
+              .map((u) => u.trim())
+              .filter(Boolean),
             featured: document.getElementById('f-featured').checked,
             trending: document.getElementById('f-trending').checked,
             status,
