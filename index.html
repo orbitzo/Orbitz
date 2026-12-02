@@ -111,6 +111,7 @@
         getDoc,
         getDocs,
         getFirestore,
+        increment,
         limit,
         orderBy,
         query,
@@ -156,7 +157,20 @@ service cloud.firestore {
     }
     match /apps/{appId} {
       allow read: if resource.data.status == 'published' || isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        resource.data.status == 'published'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount'])
+        && request.resource.data.downloadCount == (resource.data.get('downloadCount', 0) + 1)
+      );
+      match /reviews/{reviewId} {
+        allow read: if true;
+        allow create: if request.resource.data.keys().hasAll(['author', 'rating', 'comment', 'createdAt'])
+          && request.resource.data.author is string && request.resource.data.author.size() > 0 && request.resource.data.author.size() <= 50
+          && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+          && request.resource.data.comment is string && request.resource.data.comment.size() > 0 && request.resource.data.comment.size() <= 500;
+        allow delete: if isAdmin();
+      }
     }
     match /admins/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
@@ -214,6 +228,9 @@ service cloud.firestore {
         user: null,
         isAdmin: false,
         openLegalDoc: null,
+        reviews: [],
+        reviewsLoading: false,
+        reviewRating: 5,
       };
 
       // --- Crisp Minimalist SVG Icons ---
@@ -364,6 +381,7 @@ service cloud.firestore {
           featured: Boolean(data.featured),
           trending: Boolean(data.trending),
           status: data.status ?? 'draft',
+          downloadCount: typeof data.downloadCount === 'number' ? data.downloadCount : 0,
           createdAt: data.createdAt ?? null,
           updatedAt: data.updatedAt ?? null,
         };
@@ -411,12 +429,41 @@ service cloud.firestore {
         }
       }
 
+      async function fetchReviews(appId) {
+        state.reviewsLoading = true;
+        state.reviews = [];
+        render();
+        try {
+          const snap = await getDocs(query(collection(db, 'apps', appId, 'reviews'), limit(50)));
+          state.reviews = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        } catch (err) {
+          console.warn('Could not load reviews:', err);
+        } finally {
+          state.reviewsLoading = false;
+          render();
+        }
+      }
+
+      async function trackDownload(appId) {
+        try {
+          await updateDoc(doc(db, 'apps', appId), { downloadCount: increment(1) });
+          const target = state.apps.find((a) => a.id === appId);
+          if (target) target.downloadCount = (target.downloadCount || 0) + 1;
+          render();
+        } catch (err) {
+          console.warn('Could not record download count:', err);
+        }
+      }
+
       function navigate(route, opts = {}) {
         state.route = route;
         if (opts.appId !== undefined) state.selectedAppId = opts.appId;
         if (opts.editId !== undefined) state.editingAppId = opts.editId;
         if (opts.adminTab !== undefined) state.adminTab = opts.adminTab;
         if (route === 'admin' && state.isAdmin) fetchAdminApps();
+        if (route === 'details' && state.selectedAppId) fetchReviews(state.selectedAppId);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         render();
       }
@@ -456,7 +503,7 @@ service cloud.firestore {
               </p>
             </div>
             <div class="mt-4 pt-3 border-t border-stone-100 dark:border-ash flex items-center justify-between">
-              <span class="font-mono text-[11px] font-medium uppercase tracking-wider text-zinc-400">${escapeHtml(app.platform === 'android' ? 'APK' : app.platform)}</span>
+              <span class="font-mono text-[11px] font-medium text-zinc-400">${escapeHtml(app.platform === 'android' ? 'APK' : app.platform)} · ${app.downloadCount || 0} DL</span>
               <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-terracotta-50 dark:bg-terracotta-500/15 text-terracotta-600 dark:text-terracotta-400 group-hover:bg-terracotta-500 group-hover:text-white transition-colors">
                 ${ICONS.download}
                 <span>${isWeb ? 'Open' : 'Get'}</span>
@@ -878,7 +925,7 @@ service cloud.firestore {
               <div class="flex flex-col sm:flex-row gap-3">
                 ${
                   actionUrl
-                    ? `<a href="${escapeHtml(actionUrl)}" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-terracotta-500 hover:bg-terracotta-600 text-white font-bold text-sm">
+                    ? `<a id="primary-download-btn" data-download-id="${escapeHtml(app.id)}" href="${escapeHtml(actionUrl)}" target="_blank" rel="noopener noreferrer" class="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-terracotta-500 hover:bg-terracotta-600 text-white font-bold text-sm">
                         ${ICONS.download}
                         <span>${isWeb ? 'Open Web Application' : isAndroid ? `Download APK ${app.fileSize ? `(${escapeHtml(app.fileSize)})` : ''}` : 'Download'}</span>
                       </a>`
@@ -899,9 +946,10 @@ service cloud.firestore {
                   : ''
               }
 
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-stone-100 dark:border-ash text-sm">
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-4 pt-4 border-t border-stone-100 dark:border-ash text-sm">
                 <div><span class="text-xs text-zinc-400 block">Version</span><strong class="font-mono">${escapeHtml(app.version)}</strong></div>
                 <div><span class="text-xs text-zinc-400 block">Size</span><strong class="font-mono">${escapeHtml(app.fileSize || 'Varies')}</strong></div>
+                <div><span class="text-xs text-zinc-400 block">Downloads</span><strong class="font-mono">${app.downloadCount || 0}</strong></div>
                 <div><span class="text-xs text-zinc-400 block">Platform</span><strong class="capitalize">${escapeHtml(app.platform)}</strong></div>
                 <div><span class="text-xs text-zinc-400 block">Updated</span><strong>${escapeHtml(formatFirestoreDate(app.updatedAt || app.createdAt))}</strong></div>
               </div>
@@ -921,6 +969,68 @@ service cloud.firestore {
             <section class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-6 space-y-3">
               <h2 class="text-lg font-bold">About this ${escapeHtml(app.contentType)}</h2>
               <p class="text-sm text-zinc-600 dark:text-zinc-400 whitespace-pre-line leading-relaxed">${escapeHtml(app.description || app.shortDescription)}</p>
+            </section>
+
+            <section class="rounded-3xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-6 space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-lg font-bold">Ratings & Reviews</h2>
+                  <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    ${
+                      state.reviews.length > 0
+                        ? `Average ${(state.reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / state.reviews.length).toFixed(1)} ★ across ${state.reviews.length} ${state.reviews.length === 1 ? 'review' : 'reviews'}`
+                        : 'No reviews yet. Be the first to review!'
+                    }
+                  </p>
+                </div>
+              </div>
+
+              <form id="review-form" class="rounded-2xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash p-4 space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <input id="rev-author" required maxlength="50" placeholder="Your name" class="flex-1 px-3.5 py-2 rounded-xl bg-white dark:bg-charcoal border border-sand dark:border-ash text-sm" />
+                  <div class="flex items-center gap-1">
+                    ${[1, 2, 3, 4, 5]
+                      .map(
+                        (star) => `
+                        <button type="button" data-star="${star}" class="text-xl leading-none px-1 ${
+                          star <= state.reviewRating ? 'text-amber-500' : 'text-zinc-300 dark:text-zinc-600'
+                        }">★</button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
+                <textarea id="rev-comment" required maxlength="500" rows="2" placeholder="Share your experience with this app..." class="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-charcoal border border-sand dark:border-ash text-sm"></textarea>
+                <div class="flex justify-end">
+                  <button type="submit" class="px-4 py-2 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 text-white text-xs font-bold">Post Review</button>
+                </div>
+              </form>
+
+              <div class="space-y-3">
+                ${
+                  state.reviewsLoading
+                    ? `<p class="text-xs text-zinc-400">Loading reviews...</p>`
+                    : state.reviews.map(
+                        (rev) => `
+                        <div class="p-4 rounded-2xl bg-alabaster dark:bg-obsidian border border-sand dark:border-ash space-y-1.5">
+                          <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                              <span class="text-sm font-bold">${escapeHtml(rev.author)}</span>
+                              <span class="text-xs text-amber-500">${'★'.repeat(Math.min(5, Math.max(1, Number(rev.rating) || 5)))}</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                              <span class="text-[11px] text-zinc-400">${escapeHtml(formatFirestoreDate(rev.createdAt))}</span>
+                              ${
+                                state.isAdmin
+                                  ? `<button type="button" data-del-review="${escapeHtml(rev.id)}" class="text-[11px] font-semibold text-rose-500 hover:underline">Delete</button>`
+                                  : ''
+                              }
+                            </div>
+                          </div>
+                          <p class="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">${escapeHtml(rev.comment)}</p>
+                        </div>`
+                      ).join('')
+                }
+              </div>
             </section>
           </div>
         `;
@@ -963,6 +1073,7 @@ service cloud.firestore {
         const totalGames = state.adminApps.filter((a) => a.contentType === 'game').length;
         const published = state.adminApps.filter((a) => a.status === 'published').length;
         const drafts = state.adminApps.filter((a) => a.status === 'draft').length;
+        const totalDownloads = state.adminApps.reduce((sum, a) => sum + (a.downloadCount || 0), 0);
 
         const editingApp = state.editingAppId ? state.adminApps.find((a) => a.id === state.editingAppId) : null;
         const formType = editingApp?.contentType || 'app';
@@ -995,6 +1106,7 @@ service cloud.firestore {
                   <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5"><span class="text-xs text-zinc-400">Games</span><p class="mt-2 text-3xl font-extrabold font-mono">${totalGames}</p></div>
                   <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5"><span class="text-xs text-zinc-400">Published</span><p class="mt-2 text-3xl font-extrabold font-mono">${published}</p></div>
                   <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5"><span class="text-xs text-zinc-400">Drafts</span><p class="mt-2 text-3xl font-extrabold font-mono">${drafts}</p></div>
+                  <div class="rounded-2xl bg-white dark:bg-charcoal border border-sand dark:border-ash p-5 col-span-2 lg:col-span-4"><span class="text-xs text-zinc-400">Total Downloads Across Store</span><p class="mt-2 text-3xl font-extrabold font-mono text-terracotta-500">${totalDownloads}</p></div>
                 </div>`
                 : ''
             }
@@ -1012,7 +1124,7 @@ service cloud.firestore {
                           <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
                               <p class="text-sm font-bold">${escapeHtml(item.name)} <span class="ml-2 text-[10px] uppercase px-2 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">${escapeHtml(item.status)}</span></p>
-                              <p class="text-xs text-zinc-500">${escapeHtml(item.developer)} · ${escapeHtml(item.category)} · v${escapeHtml(item.version)}</p>
+                              <p class="text-xs text-zinc-500">${escapeHtml(item.developer)} · ${escapeHtml(item.category)} · v${escapeHtml(item.version)} · <span class="font-mono">${item.downloadCount || 0} downloads</span></p>
                             </div>
                             <div class="flex flex-wrap gap-2">
                               <button data-toggle-pub="${escapeHtml(item.id)}" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${item.status === 'published' ? 'bg-stone-100 dark:bg-zinc-800' : 'bg-sage-500 text-white'}">${item.status === 'published' ? 'Unpublish' : 'Publish'}</button>
@@ -1443,6 +1555,57 @@ service cloud.firestore {
             showToast(err.message || 'Save failed', 'error');
           }
         };
+
+        const dlBtn = document.getElementById('primary-download-btn');
+        if (dlBtn) {
+          dlBtn.onclick = () => {
+            const appId = dlBtn.getAttribute('data-download-id');
+            if (appId) trackDownload(appId);
+          };
+        }
+
+        document.querySelectorAll('[data-star]').forEach((btn) => {
+          btn.onclick = () => {
+            state.reviewRating = Number(btn.getAttribute('data-star')) || 5;
+            render();
+          };
+        });
+
+        const revForm = document.getElementById('review-form');
+        if (revForm) {
+          revForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const author = document.getElementById('rev-author').value.trim();
+            const comment = document.getElementById('rev-comment').value.trim();
+            if (!author || !comment || !state.selectedAppId) return;
+            try {
+              await addDoc(collection(db, 'apps', state.selectedAppId, 'reviews'), {
+                author,
+                rating: state.reviewRating,
+                comment,
+                createdAt: serverTimestamp(),
+              });
+              showToast('Review posted!', 'success');
+              await fetchReviews(state.selectedAppId);
+            } catch (err) {
+              showToast(err.message || 'Could not post review. Check Firestore rules.', 'error');
+            }
+          };
+        }
+
+        document.querySelectorAll('[data-del-review]').forEach((btn) => {
+          btn.onclick = async () => {
+            const revId = btn.getAttribute('data-del-review');
+            if (!revId || !state.selectedAppId) return;
+            try {
+              await deleteDoc(doc(db, 'apps', state.selectedAppId, 'reviews', revId));
+              showToast('Review deleted', 'success');
+              await fetchReviews(state.selectedAppId);
+            } catch (err) {
+              showToast(err.message || 'Could not delete review', 'error');
+            }
+          };
+        });
 
         const draftBtn = document.getElementById('save-draft-btn');
         if (draftBtn) draftBtn.onclick = () => saveAppForm('draft');
